@@ -21,8 +21,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // MAJOR*10000 + MINOR*100 + PATCH of versionName; it must grow with every APK published.
-        versionCode = 703
-        versionName = "0.7.3"
+        versionCode = 800
+        versionName = "0.8.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
