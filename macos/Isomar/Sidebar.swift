@@ -373,9 +373,15 @@ struct RouteDetail: View {
                     HStack {
                         Button { model.send("start_route", ["id": id]) } label: { Label("Follow", systemImage: "play.fill") }.buttonStyle(.platformProminent)
                         Button { model.command("edit_route", id) } label: { Label("Edit", systemImage: "pencil") }
+                        // With its plan, polar and current: the other device shows the same. The Mac's
+                        // sidebar has room for the icon only.
+                        ShareButton(model: model, iconOnly: Platform.isMac) { model.shareRoute(id) }
                         Menu("More") {
                             Button("Reverse") { model.command("reverse_route", id); reload() }
                             Button("Export GPX…") { exportGPX() }
+                            #if os(macOS)
+                            Button("Export Route…") { model.exportShared(id) }
+                            #endif
                             Divider()
                             Button("Delete…", role: .destructive) { model.command("delete_route", id); model.closeDetail(standalone: standalone) }
                         }.fixedSize()
@@ -402,6 +408,10 @@ struct RouteDetail: View {
                                 let planned = chips(from: plan["summary"])
                                 chipsText(planned).chipsHelp(planned).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                                 Text(plan["forecast"] as? String ?? "").font(.system(size: 11)).foregroundStyle(Color.isomar(.textMuted))
+                                // Sent from another device: when, and how old its forecast is.
+                                if let r = plan["received"] as? String, !r.isEmpty {
+                                    Label(r, systemImage: "tray.and.arrow.down").font(.system(size: 11)).foregroundStyle(Color.isomar(.textMuted)).fixedSize(horizontal: false, vertical: true)
+                                }
                                 if let b = plan["bracket"] as? String, !b.isEmpty {
                                     Text(b).font(.system(size: 11)).foregroundStyle(Color.isomar(.textMuted)).fixedSize(horizontal: false, vertical: true)
                                 }

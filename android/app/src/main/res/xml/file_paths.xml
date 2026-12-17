@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What FileProvider may hand to other apps: only the files written to send, in the engine's cache
+     (ISOMAR_CACHE_DIR is cacheDir/isomar, set in IsomarApp; the engine writes them to share/ there). -->
+<paths>
+    <cache-path name="share" path="isomar/share/" />
+</paths>

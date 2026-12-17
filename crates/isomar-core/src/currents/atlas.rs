@@ -79,7 +79,11 @@ impl Atlas {
         let len = u32_at(bytes, 12).ok_or("truncated")? as usize;
         let json = bytes.get(16..16 + len).ok_or("truncated header")?;
         let header: Header = serde_json::from_slice(json).map_err(|e| e.to_string())?;
-        let n = header.coeffs.len() * header.minutes.len() * header.nrows * header.ncols;
+        // Checked: an atlas may come in a shared route from someone else.
+        let n = header.minutes.len().checked_mul(header.nrows).and_then(|x| x.checked_mul(header.ncols)).and_then(|x| x.checked_mul(header.coeffs.len())).ok_or("an atlas too big")?;
+        if n > 64_000_000 {
+            return Err("an atlas too big".into());
+        }
         if header.coeffs.len() != 2 || header.minutes.len() < 2 || n == 0 || header.dx <= 0.0 || header.dy <= 0.0 {
             return Err("an atlas with nothing in it".into());
         }
@@ -107,6 +111,11 @@ impl Atlas {
         }
         out.extend(z.finish().unwrap_or_default());
         out
+    }
+
+    /// The file's bytes again, the values unchanged.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        Atlas::write(&self.header, &self.u, &self.v)
     }
 
     pub fn open(path: &Path) -> Result<Atlas, String> {
@@ -194,6 +203,10 @@ impl Tidal for Phased {
 
     fn name(&self) -> String {
         self.atlas.header.name.clone()
+    }
+
+    fn phased(&self) -> Option<&Phased> {
+        Some(self)
     }
 }
 

@@ -742,6 +742,12 @@ struct PhoneRouterSheet: View {
                     HStack(spacing: 8) {
                         if card.failure { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.isomar(.warning)) }
                         Text(card.title).font(.system(size: 22, weight: .bold))
+                        // Beside the title: the buttons below have no room left at a phone's width.
+                        if card.shareable == true {
+                            Spacer(minLength: 8)
+                            ShareButton(model: model, iconOnly: true) { model.shareResult() }
+                                .font(.system(size: 20)).frame(minWidth: Size.hitMinTouch, minHeight: Size.hitMinTouch)
+                        }
                     }
                     Text(card.note).font(.system(size: 14)).foregroundStyle(Color.isomar(.textMuted)).fixedSize(horizontal: false, vertical: true)
                     if !card.alternatives.isEmpty {

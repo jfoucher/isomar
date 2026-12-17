@@ -147,10 +147,19 @@ pub fn bracket_text(checks: &[crate::core::routing::plan::PlanCheck]) -> Option<
     Some(text)
 }
 
+/// What a route saved from a search keeps beside its plan, for a copy shared later to show the same
+/// (`share`): the polar it sailed with and its id in the library, and the current it sailed in.
+#[derive(Clone, Default)]
+pub struct SavedWith {
+    pub polar: Option<Arc<Polar>>,
+    pub polar_id: Option<String>,
+    pub currents: Option<Arc<crate::core::currents::CurrentField>>,
+}
+
 /// Saves the chosen alternative as a new route. One that stops where the
 /// forecast ends carries on to the destination in a straight line. With `check`, the saved route is
 /// sailed through each of its models' forecasts, for the spread of its arrival.
-pub fn use_alternative(app: &Rc<AppState>, source: &Route, depart: chrono::DateTime<Utc>, alt: &Alternative, dest: LatLon, land: Option<&dyn Land>, check: Option<CheckWith>) {
+pub fn use_alternative(app: &Rc<AppState>, source: &Route, depart: chrono::DateTime<Utc>, alt: &Alternative, dest: LatLon, land: Option<&dyn Land>, check: Option<CheckWith>, with: &SavedWith) {
     let mut route = Route::new(gettext_f("Weather route: {name}", &[("name", &source.name)]));
     route.departure = Some(depart);
     let dur = alt.end - depart;
@@ -183,6 +192,7 @@ pub fn use_alternative(app: &Rc<AppState>, source: &Route, depart: chrono::DateT
             if let Err(e) = app.session.borrow_mut().save_plan(r.id, &plan) {
                 app.toast(&gettext_f("The route is saved, but not its statistics and forecast: {e}", &[("e", &e.to_string())]));
             }
+            crate::share::keep_with_route(app, r.id, with);
             let mut msg = passage_text(&r.name, alt, depart);
             if alt.motor_hours > 0.1 {
                 msg.push_str(&format!(", {}", gettext_f("{h} h under engine", &[("h", &format!("{:.0}", alt.motor_hours))])));
@@ -486,6 +496,15 @@ fn fit_passage(app: &Rc<AppState>, start: LatLon, dest: LatLon) {
     app.canvas.fit_bounds(&Bounds { min_lon: start.lon.min(dest.lon) - dlon, max_lon: start.lon.max(dest.lon) + dlon, min_lat: start.lat.min(dest.lat) - dlat, max_lat: start.lat.max(dest.lat) + dlat });
 }
 
+/// Keeps in the preview what the search sailed with, for a route saved from it or a copy shared.
+fn keep_search(app: &AppState, preview: &mut crate::router::RouterPreview, search: &Search) {
+    preview.polar = Some(search.polar.clone());
+    preview.polar_id = Some(crate::polars::active_id(app));
+    preview.settings = Some(search.settings.clone());
+    preview.area = Some(search.area);
+    preview.sailed_in = app.weather.borrow().currents.for_route(&search.area);
+}
+
 /// Previews what a search found, with the end-of-search signal when it was searched just now
 /// (`signal`). Returns whether the statistics should open at once.
 fn show_found(app: &Rc<AppState>, source: NavRoute, search: &Search, ex: isochrone::Exploration, missing_tiles: usize, signal: bool) -> bool {
@@ -497,6 +516,7 @@ fn show_found(app: &Rc<AppState>, source: NavRoute, search: &Search, ex: isochro
     preview.land = Some(search.land.clone());
     preview.model = search.source;
     preview.currents = currents_text(app, &search.area);
+    keep_search(app, &mut preview, search);
     if signal {
         signal_found(app, &preview);
     }
@@ -599,6 +619,7 @@ pub async fn forecasts_for(app: &Rc<AppState>, job: &JobHandle, sources: &[Sourc
 /// search, and preview; all of it one job, whose Cancel stops it at whatever stage it is. Failures
 /// are told to the shell.
 pub async fn run(app: &Rc<AppState>, req: RouteRequest) {
+    crate::share::leave_shared(app);
     let job = Rc::new(app.jobs.start_cancellable("route", &gettext("Computing the route")));
     if job.unless_cancelled(route(app, req, &job)).await.is_none() {
         app.toast(&gettext("Route cancelled"));
@@ -707,6 +728,7 @@ pub async fn compute_models(app: &Rc<AppState>, route: NavRoute, search: &Search
             preview.land = Some(search.land.clone());
             preview.model = first;
             preview.currents = currents_text(app, &search.area);
+            keep_search(app, &mut preview, search);
             let first_best = preview.alts.first().map(|c| c.alt.clone()).unwrap_or_else(|| Alternative::new(vec![], dest, false));
             preview.runs.push(crate::router::ModelRun { model: first, ex: None, best: first_best });
             for ((m, ex), best) in runs {

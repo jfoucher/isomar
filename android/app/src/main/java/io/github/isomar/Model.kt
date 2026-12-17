@@ -133,6 +133,8 @@ object Model {
     var pickFile: (kind: String) -> Unit = {}
     /** Asks where to save a file called `name`, writes it with `write` (a path to write to; an error or null), then copies it there. */
     var saveAs: (name: String, write: (String) -> String?) -> Unit = { _, _ -> }
+    /** Offers the share sheet for a file the engine wrote to send (a `.mar`), with a warning to show over it. */
+    var shareFile: (path: String, warning: String?) -> Unit = { _, w -> w?.let(::show) }
     /** The connections changed: the app holds the Wi-Fi's multicast lock while a UDP one is on. */
     var onConnections: () -> Unit = {}
 
@@ -348,6 +350,20 @@ object Model {
         main.postDelayed({ if (toastAt == at) this.toast = null }, io.github.isomar.ui.Timing.toastDuration)
     }
 
+    /**
+     * What the engine both selected and opened as a dialog (a route received, a weather route used): its page
+     * shows once, in the pages' sheet, not again in a sheet of its own when the pick arrives.
+     */
+    private var openedByDialog: Detail? = null
+    private val forgetOpened = Runnable { openedByDialog = null }
+
+    private fun openedByDialog(d: Detail) {
+        if (chartDetail == d) chartDetail = null
+        openedByDialog = d
+        main.removeCallbacks(forgetOpened)
+        main.postDelayed(forgetOpened, 1000)
+    }
+
     private fun openPicked(p: Picked) {
         val d = when (p.kind) {
             "waypoint" -> Detail.Waypoint(p.id)
@@ -355,6 +371,7 @@ object Model {
             "vessel" -> Detail.Vessel(p.id)
             else -> return
         }
+        if (d == openedByDialog) { openedByDialog = null; return }
         info = null
         if (phoneLayout) { chartDetail = d; return }
         page = if (d is Detail.Vessel) Page.Traffic else Page.Passage
@@ -393,6 +410,7 @@ object Model {
             Native.UI_INFO -> decode<InfoRequest>(text)?.let { info = it; chartDetail = null }
             Native.UI_CLIPBOARD -> decode<TextRequest>(text)?.let { copy(it.text) }
             Native.UI_DIALOG -> decode<DialogRequest>(text)?.let(::open)
+            Native.UI_SHARE_FILE -> decode<ShareFileRequest>(text)?.let { if (it.path.isNotEmpty()) shareFile(it.path, it.warning) }
         }
     }
 
@@ -400,9 +418,9 @@ object Model {
     fun open(d: DialogRequest) {
         val id = d.id
         when (d.name) {
-            "waypoint_properties" -> if (id != null) { page = Page.Passage; detail = Detail.Waypoint(id); info = null; expandRequests++ }
-            "route_properties" -> if (id != null) { page = Page.Passage; detail = Detail.Route(id); info = null; expandRequests++ }
-            "vessel" -> if (id != null) { page = Page.Traffic; detail = Detail.Vessel(id); info = null; expandRequests++ }
+            "waypoint_properties" -> if (id != null) { page = Page.Passage; detail = Detail.Waypoint(id); info = null; openedByDialog(Detail.Waypoint(id)); expandRequests++ }
+            "route_properties" -> if (id != null) { page = Page.Passage; detail = Detail.Route(id); info = null; openedByDialog(Detail.Route(id)); expandRequests++ }
+            "vessel" -> if (id != null) { page = Page.Traffic; detail = Detail.Vessel(id); info = null; openedByDialog(Detail.Vessel(id)); expandRequests++ }
             "weather_route" -> if (id != null) showRouting(id, false)
             "best_departure" -> if (id != null) showRouting(id, true)
             "auto_route" -> if (id != null) sheet = TaskSheet.AutoRoute(id)

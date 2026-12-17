@@ -3,6 +3,7 @@
 
 use super::popovers;
 use super::app::AppState;
+use crate::i18n::{gettext, gettext_f};
 use adw::prelude::*;
 use isomar_app::aidinfo::Description;
 use isomar_app::shell::{Dialog, Menu, Shell};
@@ -48,6 +49,35 @@ impl Shell for GtkShell {
     fn confirm(&self, heading: &str, body: &str, ok_label: &str, destructive: bool) -> Pin<Box<dyn Future<Output = bool>>> {
         let (heading, body, ok) = (heading.to_string(), body.to_string(), ok_label.to_string());
         Box::pin(async move { super::confirm(&heading, &body, &ok, destructive).await })
+    }
+
+    fn choose(&self, heading: &str, body: &str, ok_label: &str, other_label: &str) -> Pin<Box<dyn Future<Output = bool>>> {
+        let (heading, body, ok, other) = (heading.to_string(), body.to_string(), ok_label.to_string(), other_label.to_string());
+        Box::pin(async move { super::choose(&heading, &body, &ok, &other).await })
+    }
+
+    /// There is no share sheet on Linux: the file went where the user chose in the save dialog, and is
+    /// sent from there (GSConnect, a messaging app, a USB stick). Says where, with a way to its folder.
+    fn share_file(&self, path: &str, warning: Option<&str>) {
+        let file = gio::File::for_path(path);
+        let name = file.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string());
+        let saved = gettext_f("Saved {file}", &[("file", &name)]);
+        if let Some(w) = warning {
+            let d = super::float::Alert::new(&saved, Some(w));
+            let close = d.response("close", &gettext("Close"), adw::ResponseAppearance::Default);
+            let folder = d.response("folder", &gettext("Show in Folder"), adw::ResponseAppearance::Suggested);
+            d.win.set_default_widget(Some(&close));
+            d.close_response("close");
+            let f = file.clone();
+            folder.connect_clicked(move |_| show_in_folder(&f));
+            d.present();
+            return;
+        }
+        let t = adw::Toast::new(&saved);
+        t.set_timeout((isomar_app::tokens::TOAST_DURATION / 1000.0) as u32);
+        t.set_button_label(Some(&gettext("Show in Folder")));
+        t.connect_button_clicked(move |_| show_in_folder(&file));
+        self.toasts.add_toast(t);
     }
 
     fn context_menu(&self, menu: Menu, x: f64, y: f64) {
@@ -119,6 +149,16 @@ impl Shell for GtkShell {
             }
         }
     }
+}
+
+/// Opens the folder that holds `file` in the file manager, with it selected.
+fn show_in_folder(file: &gio::File) {
+    let window = super::chart_widget().root().and_downcast::<gtk::Window>();
+    gtk::FileLauncher::new(Some(file)).open_containing_folder(window.as_ref(), gio::Cancellable::NONE, |r| {
+        if let Err(e) = r {
+            log!("share: cannot show the folder: {e}");
+        }
+    });
 }
 
 thread_local! {

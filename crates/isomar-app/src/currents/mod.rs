@@ -21,6 +21,9 @@ pub struct CurrentsState {
     tides: Vec<Arc<dyn Tidal>>,
     /// Everything above composed, rebuilt when something loads.
     field: Arc<CurrentField>,
+    /// A shared route's or result's own current (`share`), shown and sailed in instead of `field` while it
+    /// is open, so it is the same stream as on the device it came from. An empty field shows none.
+    shown: Option<Arc<CurrentField>>,
     /// Bumped whenever `field` is rebuilt, for the layer to know.
     pub revision: u64,
     /// Arrows on the chart.
@@ -36,7 +39,7 @@ pub struct CurrentsState {
 
 impl Default for CurrentsState {
     fn default() -> Self {
-        CurrentsState { stores: BTreeMap::new(), tides: Vec::new(), field: Arc::new(CurrentField::new()), revision: 0, arrows: true, route_with: true, zones: Vec::new(), installed: Vec::new(), tracker: Default::default() }
+        CurrentsState { stores: BTreeMap::new(), tides: Vec::new(), field: Arc::new(CurrentField::new()), shown: None, revision: 0, arrows: true, route_with: true, zones: Vec::new(), installed: Vec::new(), tracker: Default::default() }
     }
 }
 
@@ -84,18 +87,36 @@ impl CurrentsState {
         self.revision += 1;
     }
 
-    /// The composed current, to hand to a worker.
+    /// The composed current, to hand to a worker: a shared route's own while one is open.
     pub fn field(&self) -> Arc<CurrentField> {
-        self.field.clone()
+        self.active().clone()
+    }
+
+    fn active(&self) -> &Arc<CurrentField> {
+        self.shown.as_ref().unwrap_or(&self.field)
+    }
+
+    /// Shows and sails in `f` in place of what is loaded (`None`: what is loaded again).
+    pub fn show_shared(&mut self, f: Option<Arc<CurrentField>>) {
+        self.shown = f;
+        self.revision += 1;
+    }
+
+    pub fn showing_shared(&self) -> bool {
+        self.shown.is_some()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.field.is_empty()
+        self.active().is_empty()
     }
 
     /// What a route over `b` sails in: the composed current cut to `b`, when routes use currents and
     /// some source reaches into `b`.
     pub fn for_route(&self, b: &crate::core::vector::Bounds) -> Option<Arc<CurrentField>> {
+        // A shared one is what it sailed in, whatever this device's switch says.
+        if let Some(s) = &self.shown {
+            return (!s.is_empty()).then(|| s.clone());
+        }
         if !self.route_with || self.field.is_empty() {
             return None;
         }
@@ -105,14 +126,14 @@ impl CurrentsState {
 
     /// The sources covering a passage over `b`, in words for the routing panels: "Shom + Copernicus SMOC".
     pub fn sources_text(&self, b: &crate::core::vector::Bounds) -> Option<String> {
-        let f = self.field.within(b);
+        let f = self.active().within(b);
         let names: Vec<&str> = f.sources().into_iter().map(|s| s.label()).collect();
         (!names.is_empty()).then(|| names.join(" + "))
     }
 
     /// The credits the chart must show while it shows this current.
     pub fn credits(&self) -> Vec<&'static str> {
-        let mut v: Vec<&'static str> = self.field.sources().into_iter().filter_map(|s| s.credit()).collect();
+        let mut v: Vec<&'static str> = self.active().sources().into_iter().filter_map(|s| s.credit()).collect();
         v.dedup();
         v
     }

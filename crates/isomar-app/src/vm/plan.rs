@@ -17,6 +17,8 @@ pub struct PlanInfo {
     pub edited: bool,
     /// When it was routed on several forecasts: the spread of its arrival over them, or empty.
     pub bracket: String,
+    /// "Received Tue 15 Dec 10:20; the forecast is 2 days old": a route sent from another device, or empty.
+    pub received: String,
 }
 
 /// The plan of route `id`, if it keeps one.
@@ -31,7 +33,20 @@ pub fn info(app: &AppState, id: i64) -> Option<PlanInfo> {
         (None, _) => gettext_f("Left {from}; no forecast was kept", &[("from", &local(plan.depart))]),
     };
     let bracket = crate::flows::routing::bracket_text(&plan.checks).unwrap_or_default();
-    Some(PlanInfo { summary: summary(&alt), forecast, edited: !plan.matches(&route.points.iter().map(|p| p.pos).collect::<Vec<_>>()), bracket })
+    let received = crate::share::received_at(app, id)
+        .map(|at| {
+            let when = at.with_timezone(&chrono::Local).format("%a %d %b %H:%M").to_string();
+            match plan.run() {
+                // A snapshot: how old its forecast is, while it is older than the departure.
+                Some(run) if run < plan.depart && chrono::Utc::now() > run => gettext_f(
+                    "Received {when}; its forecast is {age} old",
+                    &[("when", &when), ("age", &crate::core::nav::calc::format_duration(chrono::Utc::now() - run))],
+                ),
+                _ => gettext_f("Received {when}", &[("when", &when)]),
+            }
+        })
+        .unwrap_or_default();
+    Some(PlanInfo { summary: summary(&alt), forecast, edited: !plan.matches(&route.points.iter().map(|p| p.pos).collect::<Vec<_>>()), bracket, received })
 }
 
 /// The statistics of the passage as planned, in the shape of the router's: column headings and sections.

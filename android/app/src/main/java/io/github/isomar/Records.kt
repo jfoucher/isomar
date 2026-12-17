@@ -89,6 +89,8 @@ import kotlinx.serialization.Serializable
     val title: String = "", val note: String = "", val failure: Boolean = false,
     val alternatives: List<AltRow> = emptyList(), val canAdd: Boolean = false, val replay: Boolean = false,
     val models: List<ModelRowInfo> = emptyList(), val verdict: List<String> = emptyList(),
+    /** Can be sent to another device (`result_share`); received from one (its forecasts are the sender's). */
+    val shareable: Boolean = false, val received: Boolean = false,
 )
 
 /** One forecast model's cost of a departure, on the bar's scale. */
@@ -155,9 +157,12 @@ import kotlinx.serialization.Serializable
     val x: Double = 0.0, val y: Double = 0.0, val title: String = "", val subtitle: String? = null,
     val rows: List<List<String>> = emptyList(), val choice: List<Int>? = null,
 )
-@Serializable data class ConfirmRequest(val id: Long = 0, val heading: String = "", val body: String = "", val ok: String = "OK", val destructive: Boolean = false)
+/** `cancel`, when there, labels the button that answers no (as "Keep both"); else it is Cancel. */
+@Serializable data class ConfirmRequest(val id: Long = 0, val heading: String = "", val body: String = "", val ok: String = "OK", val cancel: String? = null, val destructive: Boolean = false)
 @Serializable data class ErrorRequest(val heading: String = "", val details: String = "")
 @Serializable data class TextRequest(val text: String = "")
+/** A `.mar` file written to send (`route_share`, `result_share`); `warning` when it is too big for most email. */
+@Serializable data class ShareFileRequest(val path: String = "", val warning: String? = null)
 @Serializable data class SoundRequest(val sound: String? = null)
 @Serializable data class NotifyRequest(val title: String = "", val body: String = "")
 @Serializable data class DialogRequest(

@@ -240,7 +240,7 @@ fn primary_menu() -> gio::Menu {
     menu.append_section(None, &view);
 
     let files = gio::Menu::new();
-    files.append(Some(&gettext("Import GPX…")), Some("win.import"));
+    files.append(Some(&gettext("Import…")), Some("win.import"));
     files.append(Some(&gettext("Export GPX…")), Some("win.export"));
     menu.append_section(None, &files);
 

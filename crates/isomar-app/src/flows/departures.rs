@@ -333,6 +333,7 @@ pub struct WindowRequest {
 /// are weighted), the land, the scan; all of it one job, whose Cancel stops it at whatever stage it
 /// is. The results are left in `app.departures`.
 pub async fn run(app: &Rc<AppState>, req: WindowRequest) {
+    crate::share::leave_shared(app);
     let job = Rc::new(app.jobs.start_cancellable("route", &gettext("Finding the best departure")));
     if job.unless_cancelled(find(app, req, &job)).await.is_none() {
         app.toast(&gettext("Search cancelled"));

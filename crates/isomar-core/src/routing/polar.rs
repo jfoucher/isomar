@@ -104,6 +104,24 @@ impl Polar {
         .expect("the built-in polar is valid")
     }
 
+    /// The table with every digit an `f64` needs, so [`Polar::parse`] reads back the same numbers to the
+    /// bit: what a shared route carries (the library keeps two decimals, `to_text`).
+    pub fn to_exact_text(&self) -> String {
+        let mut out = String::from("TWA/TWS");
+        for w in &self.tws {
+            out.push_str(&format!(";{w:?}"));
+        }
+        out.push('\n');
+        for (a, row) in self.twa.iter().zip(&self.speeds) {
+            out.push_str(&format!("{a:?}"));
+            for s in row {
+                out.push_str(&format!(";{s:?}"));
+            }
+            out.push('\n');
+        }
+        out
+    }
+
     /// The table in the text form [`Polar::parse`] reads back.
     pub fn to_text(&self) -> String {
         let num = |v: f64| format!("{v:.2}").trim_end_matches('0').trim_end_matches('.').to_string();

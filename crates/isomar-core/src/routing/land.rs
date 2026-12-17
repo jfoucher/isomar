@@ -38,6 +38,7 @@ fn nearest_open<L: Land + ?Sized>(land: &L, p: LatLon, max_nm: f64) -> Option<La
     })
 }
 
+#[derive(Clone)]
 pub struct RasterLand {
     bounds: Bounds,
     res: f64,
@@ -128,6 +129,21 @@ impl RasterLand {
         }
         land.summarise();
         land
+    }
+
+    /// Its bounds, cell size, columns, rows and cells, as `from_cells` takes them back (`nav::share`).
+    pub fn parts(&self) -> (Bounds, f64, usize, usize, &[bool]) {
+        (self.bounds, self.res, self.cols, self.rows, &self.cells)
+    }
+
+    /// The mask `parts` gave, or `None` when the cells do not fill `cols` by `rows`.
+    pub fn from_cells(bounds: Bounds, res: f64, cols: usize, rows: usize, cells: Vec<bool>) -> Option<RasterLand> {
+        if cols == 0 || rows == 0 || cols.checked_mul(rows)? != cells.len() || res.is_nan() || res <= 0.0 {
+            return None;
+        }
+        let mut land = RasterLand { bounds, res, cols, rows, cells, blocks: Vec::new(), block_cols: 0 };
+        land.summarise();
+        Some(land)
     }
 
     fn summarise(&mut self) {

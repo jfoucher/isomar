@@ -31,6 +31,21 @@ pub const BUILTINS: [Builtin; 6] = [
 pub const DEFAULT_ID: &str = "medium-cruiser";
 
 const NAME_PREFIX: &str = "# name:";
+/// The id a polar was given when first shared (`nav::share`), so a later version of it is known.
+const SHARE_PREFIX: &str = "# share:";
+
+/// The `# name:` and `# share:` lines at the top of a polar's file.
+fn header_lines(text: &str) -> (Option<String>, Option<String>) {
+    let (mut name, mut share) = (None, None);
+    for line in text.lines().take_while(|l| l.trim_start().starts_with('#')) {
+        if let Some(n) = line.strip_prefix(NAME_PREFIX) {
+            name = Some(n.trim().to_string()).filter(|n| !n.is_empty());
+        } else if let Some(s) = line.strip_prefix(SHARE_PREFIX) {
+            share = Some(s.trim().to_string()).filter(|s| !s.is_empty());
+        }
+    }
+    (name, share)
+}
 
 /// One polar of the library, as a list shows it.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -101,8 +116,49 @@ impl Library {
 
     fn custom_name(&self, id: &str) -> Option<String> {
         let text = std::fs::read_to_string(self.file(id)).ok()?;
-        let first = text.lines().next().unwrap_or("");
-        Some(first.strip_prefix(NAME_PREFIX).map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string()))
+        Some(header_lines(&text).0.unwrap_or_else(|| id.to_string()))
+    }
+
+    /// The id polar `id` was shared under, if it ever was (`set_share_id`).
+    pub fn share_id(&self, id: &str) -> Option<String> {
+        if !valid_id(id) {
+            return None;
+        }
+        header_lines(&std::fs::read_to_string(self.file(id)).ok()?).1
+    }
+
+    /// Gives polar `id` its share id, writing a built-in one's file if it has none yet.
+    pub fn set_share_id(&self, id: &str, share: &str) -> std::io::Result<()> {
+        let Some(p) = self.load(id) else { return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("no polar {id}"))) };
+        let name = if builtin(id).is_some() { None } else { self.custom_name(id) };
+        self.write(id, name.as_deref(), Some(share), &p)
+    }
+
+    /// The polar whose table is `p`'s, as the library keeps tables (two decimals): built-in ones as the
+    /// user has them, then the user's own.
+    pub fn find_same(&self, p: &Polar) -> Option<String> {
+        let text = p.to_text();
+        self.list().into_iter().map(|e| e.id).find(|id| self.load(id).is_some_and(|q| q.to_text() == text))
+    }
+
+    /// The polar shared under `share`.
+    pub fn find_shared(&self, share: &str) -> Option<String> {
+        self.list().into_iter().map(|e| e.id).find(|id| self.share_id(id).as_deref() == Some(share))
+    }
+
+    /// Whether some polar is called `name`, ignoring case.
+    pub fn name_taken(&self, name: &str) -> bool {
+        let n = name.trim().to_lowercase();
+        self.list().iter().any(|e| e.name.to_lowercase() == n)
+    }
+
+    /// Saves a new polar of the user's under `name`, with the share id it came with; returns its id.
+    pub fn save_as_shared(&self, name: &str, p: &Polar, share: Option<&str>) -> std::io::Result<String> {
+        let id = self.save_as(name, p)?;
+        if let Some(sh) = share {
+            self.write(&id, Some(name.trim()), Some(sh), p)?;
+        }
+        Ok(id)
     }
 
     /// Every polar: the built-in ones in their order, then the user's by name.
@@ -139,13 +195,19 @@ impl Library {
         original(id)
     }
 
-    fn write(&self, id: &str, name: Option<&str>, p: &Polar) -> std::io::Result<()> {
+    fn write(&self, id: &str, name: Option<&str>, share: Option<&str>, p: &Polar) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
         let mut text = String::new();
         if let Some(n) = name {
             text.push_str(NAME_PREFIX);
             text.push(' ');
             text.push_str(&n.replace(['\n', '\r'], " "));
+            text.push('\n');
+        }
+        if let Some(sh) = share {
+            text.push_str(SHARE_PREFIX);
+            text.push(' ');
+            text.push_str(&sh.replace(['\n', '\r'], " "));
             text.push('\n');
         }
         text.push_str(&p.to_text());
@@ -157,14 +219,16 @@ impl Library {
 
     /// Saves over an existing polar; a built-in one becomes the user's version of it.
     pub fn save(&self, id: &str, p: &Polar) -> std::io::Result<()> {
+        // Learning and editing keep the id it was shared under.
+        let share = self.share_id(id);
         if builtin(id).is_some() {
-            return self.write(id, None, p);
+            return self.write(id, None, share.as_deref(), p);
         }
         if !self.exists(id) {
             return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("no polar {id}")));
         }
         let name = self.custom_name(id);
-        self.write(id, name.as_deref(), p)
+        self.write(id, name.as_deref(), share.as_deref(), p)
     }
 
     /// Saves a new polar of the user's under `name`; returns its id.
@@ -174,7 +238,7 @@ impl Library {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "the polar needs a name"));
         }
         let id = (1..).map(|n| format!("custom-{n}")).find(|id| !self.file(id).exists()).expect("a free id");
-        self.write(&id, Some(name), p)?;
+        self.write(&id, Some(name), None, p)?;
         Ok(id)
     }
 
@@ -196,6 +260,9 @@ impl Library {
         std::fs::create_dir_all(&self.dir)?;
         let name = if builtin(id).is_some() { None } else { self.custom_name(id) };
         let mut text = name.map(|n| format!("{NAME_PREFIX} {n}\n")).unwrap_or_default();
+        if let Some(sh) = self.share_id(id) {
+            text.push_str(&format!("{SHARE_PREFIX} {sh}\n"));
+        }
         text.push_str(&p.to_text());
         std::fs::write(self.prev_file(id), text)
     }
@@ -350,5 +417,48 @@ mod tests {
         lib.restore_previous(&id).unwrap();
         assert_eq!(lib.load(&id).unwrap(), q);
         assert_eq!(lib.name(&id).as_deref(), Some("My boat"));
+    }
+
+    #[test]
+    fn a_share_id_survives_learning_and_restoring() {
+        let (_d, lib) = lib();
+        let p = original("small-cruiser").unwrap();
+        let id = lib.save_as_shared("First 31.7", &p, Some("abc123")).unwrap();
+        assert_eq!(lib.share_id(&id).as_deref(), Some("abc123"));
+        assert_eq!(lib.name(&id).as_deref(), Some("First 31.7"));
+        assert_eq!(lib.find_shared("abc123").as_deref(), Some(id.as_str()));
+        lib.keep_previous(&id).unwrap();
+        let mut q = p.clone();
+        q.speeds[3][3] += 0.5;
+        lib.save(&id, &q).unwrap();
+        assert_eq!(lib.share_id(&id).as_deref(), Some("abc123"), "learning keeps it");
+        lib.restore_previous(&id).unwrap();
+        assert_eq!(lib.share_id(&id).as_deref(), Some("abc123"), "restoring keeps it");
+        assert_eq!(lib.load(&id).unwrap(), p);
+    }
+
+    #[test]
+    fn the_same_table_is_found_whatever_its_name() {
+        let (_d, lib) = lib();
+        let p = original("imoca-60").unwrap();
+        assert_eq!(lib.find_same(&p).as_deref(), Some("imoca-60"), "a built-in one as shipped");
+        let mut q = p.clone();
+        q.speeds[2][2] += 0.25;
+        assert!(lib.find_same(&q).is_none());
+        let id = lib.save_as("Mine", &q).unwrap();
+        assert_eq!(lib.find_same(&q).as_deref(), Some(id.as_str()));
+        assert!(lib.name_taken("mine") && !lib.name_taken("Yours"));
+        // A built-in one given a share id stays itself.
+        lib.set_share_id("ultim", "zz").unwrap();
+        assert_eq!(lib.find_shared("zz").as_deref(), Some("ultim"));
+        assert_eq!(lib.load("ultim").unwrap(), original("ultim").unwrap());
+    }
+
+    #[test]
+    fn an_exact_table_reads_back_to_the_bit() {
+        let mut p = original("medium-cruiser").unwrap();
+        p.speeds[4][5] = 6.123456789012345;
+        p.speeds[1][1] = 1.0 / 3.0;
+        assert_eq!(Polar::parse(&p.to_exact_text()).unwrap(), p);
     }
 }

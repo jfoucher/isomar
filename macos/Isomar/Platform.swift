@@ -54,7 +54,10 @@ enum Platform {
     #if !os(macOS)
     /// The controller to present from: the key window's, or what it already presents.
     static var presenter: UIViewController? {
-        let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+        // The window in front first: an iPad may keep other windows of the app in the background.
+        let all = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scenes = all.filter { $0.activationState == .foregroundActive } + all.filter { $0.activationState != .foregroundActive }
+        let root = scenes.compactMap { $0.keyWindow?.rootViewController }.first
         var top = root
         while let p = top?.presentedViewController { top = p }
         return top
@@ -79,15 +82,16 @@ enum Platform {
         #endif
     }
 
-    /// Asks a question with an OK button of `ok` and Cancel; `done` hears the answer.
-    static func confirm(_ heading: String, _ body: String, ok: String, destructive: Bool, done: @escaping (Bool) -> Void) {
+    /// Asks a question with an OK button of `ok` and Cancel (or `cancel`, when the other answer is a way on
+    /// too: "Keep both"); `done` hears the answer.
+    static func confirm(_ heading: String, _ body: String, ok: String, cancel: String? = nil, destructive: Bool, done: @escaping (Bool) -> Void) {
         #if os(macOS)
         let alert = NSAlert()
         alert.messageText = heading
         if !body.isEmpty { alert.informativeText = body }
         let button = alert.addButton(withTitle: ok)
         if destructive { button.hasDestructiveAction = true }
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: cancel ?? "Cancel")
         if let w = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible }) {
             alert.beginSheetModal(for: w) { resp in done(resp == .alertFirstButtonReturn) }
         } else {
@@ -95,7 +99,7 @@ enum Platform {
         }
         #else
         let a = UIAlertController(title: heading, message: body.isEmpty ? nil : body, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done(false) })
+        a.addAction(UIAlertAction(title: cancel ?? "Cancel", style: .cancel) { _ in done(false) })
         a.addAction(UIAlertAction(title: ok, style: destructive ? .destructive : .default) { _ in done(true) })
         guard let p = presenter else { return done(false) }
         p.present(a, animated: true)

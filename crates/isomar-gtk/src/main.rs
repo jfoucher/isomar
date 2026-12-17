@@ -20,7 +20,8 @@ fn main() -> glib::ExitCode {
 
     gio::resources_register_include!("isomar.gresource").expect("failed to register resources");
 
-    let mut flags = gio::ApplicationFlags::default();
+    // Files given on the command line or by a file manager (`.mar` routes, GPX) come to `open`.
+    let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
     if std::env::var_os("ISOMAR_SCREENSHOT").is_some() {
         flags |= gio::ApplicationFlags::NON_UNIQUE;
     }
@@ -35,6 +36,10 @@ fn main() -> glib::ExitCode {
     });
     app.connect_activate(|app| {
         ui::window::MainWindow::get_or_create(app).present();
+    });
+    app.connect_open(|app, files, _hint| {
+        ui::window::MainWindow::get_or_create(app).present();
+        ui::window::open_files(files);
     });
     app.run()
 }

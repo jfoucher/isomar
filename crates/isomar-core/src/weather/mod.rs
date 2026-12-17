@@ -9,6 +9,7 @@ pub mod model;
 pub mod planner;
 pub mod source;
 pub mod store;
+pub mod wire;
 
 #[cfg(test)]
 pub(crate) mod testgrib;

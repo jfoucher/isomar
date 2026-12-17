@@ -19,6 +19,10 @@ struct IsomarTouchApp: App {
                     Dimmer.update(active: false)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in Dimmer.update(active: true) }
+                // A `.mar` or GPX file from AirDrop, Messages, Mail or Files ("Open in Isomar").
+                // In this window: on an iPad SwiftUI would otherwise open another for each file.
+                .onOpenURL { url in Sharing.shared.receive(url) }
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
     }
 }

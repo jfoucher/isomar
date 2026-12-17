@@ -638,11 +638,30 @@ impl RouterCard {
         }
         let title = label(&c.title, &["heading"]);
         title.set_wrap(true);
+        title.set_hexpand(true);
         head.append(&title);
+        // Sent to another device as a file, where it opens as this card.
+        if c.shareable {
+            let share = gtk::Button::builder()
+                .icon_name("document-send-symbolic")
+                .tooltip_text(gettext("Export Weather Route…"))
+                .css_classes(["flat"])
+                .valign(gtk::Align::Start)
+                .action_name("win.share-result")
+                .build();
+            share.update_property(&[gtk::accessible::Property::Label(&gettext("Export Weather Route…"))]);
+            head.append(&share);
+        }
         self.widget.append(&head);
         // Several models have their own rows and verdict: the instructions would make the card too tall.
         if c.models.is_empty() {
             let note = label(&c.note, &["caption", "dim-label"]);
+            note.set_wrap(true);
+            note.set_max_width_chars(44);
+            self.widget.append(&note);
+        } else if c.received {
+            // Same words as the engine's note, which the card leaves out with several models.
+            let note = label(&gettext("Received from another device: the forecast, current and polar are the ones it was routed with."), &["caption", "dim-label"]);
             note.set_wrap(true);
             note.set_max_width_chars(44);
             self.widget.append(&note);

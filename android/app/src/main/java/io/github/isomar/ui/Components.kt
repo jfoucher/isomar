@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.SatelliteAlt
 import androidx.compose.material.icons.outlined.SdStorage
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -56,6 +57,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import io.github.isomar.Chip
+import io.github.isomar.Model
 
 /** The Material icon of each kind of value (the GTK shell maps the same names in `ui/chips.rs`). */
 fun chipIcon(icon: String): ImageVector = when (icon) {
@@ -334,4 +337,17 @@ fun JobLabel(text: String, busy: Boolean, icon: ImageVector? = null) {
     else if (icon != null) Icon(icon, null, Modifier.size(18.dp))
     if (busy || icon != null) Spacer(Modifier.width(8.dp))
     Text(text)
+}
+
+/**
+ * Sends a route or a weather-route result to another device (`route_share`, `result_share`): the engine
+ * writes the file as a job (`share`), then the share sheet opens (`Model.shareFile`).
+ */
+@Composable
+fun ShareButton(label: String, start: () -> Unit) {
+    val busy = Model.busy("share")
+    IconButton(onClick = { Model.job("share", start) }, modifier = Modifier.jobBusy(busy)) {
+        if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        else Icon(Icons.Outlined.Share, label)
+    }
 }

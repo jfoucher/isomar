@@ -115,6 +115,20 @@ pub async fn confirm(heading: &str, body: &str, ok_label: &str, destructive: boo
     d.choose().await == "ok"
 }
 
+/// Asks the user to pick one of two ways on, each a named button; true for `ok_label`. Closing
+/// the question means `other_label`.
+pub async fn choose(heading: &str, body: &str, ok_label: &str, other_label: &str) -> bool {
+    if std::env::var_os("ISOMAR_AUTO_ACCEPT").is_some() {
+        return true;
+    }
+    let d = float::Alert::new(heading, (!body.is_empty()).then_some(body));
+    d.response("other", other_label, adw::ResponseAppearance::Default);
+    let ok = d.response("ok", ok_label, adw::ResponseAppearance::Suggested);
+    d.win.set_default_widget(Some(&ok));
+    d.close_response("other");
+    d.choose().await == "ok"
+}
+
 /// Asks for a single line of text.
 pub async fn ask_text(heading: &str, body: &str, initial: &str, ok_label: &str) -> Option<String> {
     let d = float::Alert::new(heading, (!body.is_empty()).then_some(body));

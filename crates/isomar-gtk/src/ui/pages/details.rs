@@ -175,9 +175,11 @@ pub fn route(app: &Rc<AppState>, id: i64) -> Option<adw::NavigationPage> {
     }
     content.append(&legs);
 
-    let more = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    // Four buttons are wider than the sidebar: they wrap.
+    let more = adw::WrapBox::builder().child_spacing(8).line_spacing(8).build();
     for (icon, label, action) in [
         ("object-flip-horizontal-symbolic", gettext("Reverse"), "win.reverse-route"),
+        ("document-send-symbolic", gettext("Export Route…"), "win.share-route"),
         ("document-save-symbolic", gettext("Export GPX…"), "win.export-route"),
         ("user-trash-symbolic", gettext("Delete…"), "win.delete-route"),
     ] {
@@ -213,8 +215,14 @@ fn planned(app: &Rc<AppState>, id: i64, plan: &Value) -> adw::PreferencesGroup {
     let summary = isomar_app::chips::from_json(&plan["summary"]);
     text.append(&crate::ui::chips::line(&summary, &[]));
     text.append(&gtk::Label::builder().label(&forecast).xalign(0.0).wrap(true).css_classes(["chips-subtitle"]).build());
+    // Sent from another device: when, and how old its forecast is.
+    let received = str_of(plan, "received");
+    if !received.is_empty() {
+        text.append(&gtk::Label::builder().label(&received).xalign(0.0).wrap(true).css_classes(["chips-subtitle"]).build());
+    }
     row.add_prefix(&text);
-    row.upcast_ref::<gtk::Widget>().update_property(&[gtk::accessible::Property::Label(&format!("{}. {forecast}", isomar_app::chips::plain(&summary)))]);
+    let said = [isomar_app::chips::plain(&summary), forecast, received].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(". ");
+    row.upcast_ref::<gtk::Widget>().update_property(&[gtk::accessible::Property::Label(&said)]);
     let stats = gtk::Button::builder().label(gettext("Statistics")).valign(gtk::Align::Center).build();
     let replay = gtk::Button::builder().label(gettext("Play")).valign(gtk::Align::Center).css_classes(["suggested-action"]).build();
     {

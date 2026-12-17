@@ -35,6 +35,7 @@ pub mod render;
 pub mod pump;
 pub mod platform;
 pub mod router;
+pub mod share;
 pub mod shell;
 pub mod symbols;
 pub mod text;

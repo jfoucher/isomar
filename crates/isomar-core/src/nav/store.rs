@@ -10,7 +10,7 @@ use std::path::Path;
 
 pub type Result<T> = std::result::Result<T, rusqlite::Error>;
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 pub struct NavStore {
     pub(crate) conn: Connection,
@@ -124,6 +124,16 @@ impl NavStore {
             conn.execute_batch(
                 "ALTER TABLE perf_samples ADD COLUMN f_cur_e REAL;
                  ALTER TABLE perf_samples ADD COLUMN f_cur_n REAL;",
+            )?;
+        }
+        if v < 8 {
+            // Sharing (`nav::share`): the id a route travels under, and what travels beside its plan (the
+            // current it was planned in, its polar, its ensemble check), by kind.
+            conn.execute_batch(
+                "ALTER TABLE routes ADD COLUMN share_id TEXT;
+                 CREATE TABLE route_extras(
+                    route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(route_id, kind));",
             )?;
         }
         if v < SCHEMA_VERSION {
@@ -244,6 +254,37 @@ impl NavStore {
         Ok(self.conn.execute("DELETE FROM routes WHERE id=?1", params![id])? > 0)
     }
 
+    // Sharing
+
+    /// The id route `id` was shared or received under.
+    pub fn share_id(&self, id: i64) -> Result<Option<String>> {
+        self.conn.query_row("SELECT share_id FROM routes WHERE id=?1", params![id], |r| r.get(0)).optional().map(Option::flatten)
+    }
+
+    pub fn set_share_id(&self, id: i64, share: Option<&str>) -> Result<()> {
+        self.conn.execute("UPDATE routes SET share_id=?2 WHERE id=?1", params![id, share])?;
+        Ok(())
+    }
+
+    /// The route shared or received under `share`.
+    pub fn route_with_share_id(&self, share: &str) -> Result<Option<i64>> {
+        self.conn.query_row("SELECT id FROM routes WHERE share_id=?1 ORDER BY id LIMIT 1", params![share], |r| r.get(0)).optional()
+    }
+
+    /// What route `id` keeps of `kind` beside its plan (`"currents"`, `"polar"`, `"ensemble"`, ...).
+    pub fn extra(&self, id: i64, kind: &str) -> Result<Option<Vec<u8>>> {
+        self.conn.query_row("SELECT data FROM route_extras WHERE route_id=?1 AND kind=?2", params![id, kind], |r| r.get(0)).optional()
+    }
+
+    /// Keeps `data` as route `id`'s `kind`, or forgets it (`None`).
+    pub fn set_extra(&self, id: i64, kind: &str, data: Option<&[u8]>) -> Result<()> {
+        match data {
+            Some(d) => self.conn.execute("INSERT OR REPLACE INTO route_extras(route_id, kind, data) VALUES (?1,?2,?3)", params![id, kind, d])?,
+            None => self.conn.execute("DELETE FROM route_extras WHERE route_id=?1 AND kind=?2", params![id, kind])?,
+        };
+        Ok(())
+    }
+
     // Route plans
 
     pub fn save_plan(&self, route_id: i64, data: &[u8], times: &PlanTimes) -> Result<()> {
@@ -251,6 +292,11 @@ impl NavStore {
             "INSERT OR REPLACE INTO route_plans(route_id, data, depart, arrive, arrives) VALUES (?1,?2,?3,?4,?5)",
             params![route_id, data, times.depart.timestamp(), times.end.timestamp(), times.arrives as i64],
         )?;
+        Ok(())
+    }
+
+    pub fn delete_plan(&self, route_id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM route_plans WHERE route_id=?1", params![route_id])?;
         Ok(())
     }
 
@@ -510,6 +556,24 @@ mod tests {
         assert_eq!(counts, (1, 1, 0));
         assert_eq!(s2.routes().unwrap()[0].points.len(), 2);
         assert_eq!(s2.waypoints().unwrap()[0].name, "w");
+    }
+
+    #[test]
+    fn share_ids_and_extras_stay_with_their_route() {
+        let s = NavStore::open_memory().unwrap();
+        let id = s.insert_route(&route("R", 2)).unwrap();
+        assert_eq!(s.share_id(id).unwrap(), None);
+        s.set_share_id(id, Some("abc")).unwrap();
+        assert_eq!(s.share_id(id).unwrap().as_deref(), Some("abc"));
+        assert_eq!(s.route_with_share_id("abc").unwrap(), Some(id));
+        s.set_extra(id, "polar", Some(b"TWA/TWS;6")).unwrap();
+        assert_eq!(s.extra(id, "polar").unwrap().as_deref(), Some(&b"TWA/TWS;6"[..]));
+        s.set_extra(id, "polar", None).unwrap();
+        assert_eq!(s.extra(id, "polar").unwrap(), None);
+        s.set_extra(id, "currents", Some(b"x")).unwrap();
+        s.delete_route(id).unwrap();
+        assert_eq!(s.extra(id, "currents").unwrap(), None, "deleted with the route");
+        assert_eq!(s.route_with_share_id("abc").unwrap(), None);
     }
 
     #[test]

@@ -20,6 +20,10 @@
   </description>
   <launchable type="desktop-id">eu._6px.isomar.desktop</launchable>
   <icon type="stock">eu._6px.isomar</icon>
+  <provides>
+    <mediatype>application/vnd.isomar.route</mediatype>
+    <mediatype>application/gpx+xml</mediatype>
+  </provides>
   <categories>
     <category>Utility</category>
     <category>Maps</category>

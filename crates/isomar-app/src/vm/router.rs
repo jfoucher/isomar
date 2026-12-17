@@ -53,6 +53,10 @@ pub struct Card {
     /// What the models say together: whether their ways agree, the spread of their arrivals, the route
     /// that holds up best.
     pub verdict: Vec<String>,
+    /// The result can be sent to another device (`share`): any search, not a saved route played back.
+    pub shareable: bool,
+    /// It was received from another device: its forecasts are the sender's, put back when it closes.
+    pub received: bool,
 }
 
 fn hours_text(h: f64) -> String {
@@ -255,7 +259,22 @@ pub fn card(app: &AppState) -> Option<Card> {
         })
         .collect();
     let (models, verdict) = models_and_verdict(p);
-    Some(Card { title, note, failure, alternatives, can_add: p.replay.is_none() && p.alts.len() < ALT_COLOURS.len(), replay: p.replay.is_some(), models, verdict })
+    if p.received.is_some() {
+        note.push(' ');
+        note.push_str(&gettext("Received from another device: the forecast, current and polar are the ones it was routed with."));
+    }
+    Some(Card {
+        title,
+        note,
+        failure,
+        alternatives,
+        can_add: p.replay.is_none() && p.alts.len() < ALT_COLOURS.len(),
+        replay: p.replay.is_some(),
+        models,
+        verdict,
+        shareable: p.replay.is_none(),
+        received: p.received.is_some(),
+    })
 }
 
 /// Adds an alternative ending at the point of the front nearest to (`lat`, `lon`).

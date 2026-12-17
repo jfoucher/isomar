@@ -166,6 +166,10 @@ struct RouterCard: Decodable, Equatable {
     /// One row per model when routed on several, and what they say together.
     let models: [ModelRowInfo]
     let verdict: [String]
+    /// It can be sent to another device (Share); a saved route played back cannot.
+    var shareable: Bool? = nil
+    /// It came from another device: its forecasts, current and polar are the sender's.
+    var received: Bool? = nil
 }
 
 /// One forecast model's cost of a departure, on the bar's scale.
@@ -271,7 +275,9 @@ struct MenuEntry: Decodable { let i: Int; let label: String }
 struct MenuRequest: Decodable { let x: Double; let y: Double; var title: String? = nil; let sections: [[MenuEntry]] }
 struct InfoRequest: Decodable { let x: Double; let y: Double; let title: String; let subtitle: String?; let rows: [[String]]; let choice: [Int]? }
 struct CursorRequest: Decodable { let pointing: Bool }
-struct ConfirmRequest: Decodable { let id: UInt64; let heading: String; let body: String; let ok: String; let destructive: Bool }
+/// `cancel`, when given, labels the button that answers no ("Keep both") in place of Cancel.
+struct ConfirmRequest: Decodable { let id: UInt64; let heading: String; let body: String; let ok: String; var cancel: String? = nil; let destructive: Bool }
+struct ShareFileRequest: Decodable { let path: String; var warning: String? = nil }
 struct ErrorRequest: Decodable { let heading: String; let details: String }
 struct ToastRequest: Decodable { let text: String }
 struct SoundRequest: Decodable { let sound: String? }
@@ -713,6 +719,8 @@ final class IsomarModel: ObservableObject {
             if let c = decode(text, as: CursorRequest.self) { DispatchQueue.main.async { [weak self] in self?.chartView?.setPointing(c.pointing) } }
         case Int(ISOMAR_UI_DIALOG):
             if let d = decode(text, as: DialogRequest.self) { DispatchQueue.main.async { [weak self] in self?.open(d) } }
+        case Int(ISOMAR_UI_SHARE_FILE):
+            if let f = decode(text, as: ShareFileRequest.self) { DispatchQueue.main.async { Sharing.shared.present(path: f.path, warning: f.warning) } }
         default: break
         }
     }
@@ -748,7 +756,7 @@ final class IsomarModel: ObservableObject {
             isomar_confirm_result(c.id, true)
             return
         }
-        Platform.confirm(c.heading, c.body, ok: c.ok, destructive: c.destructive) { isomar_confirm_result(c.id, $0) }
+        Platform.confirm(c.heading, c.body, ok: c.ok, cancel: c.cancel, destructive: c.destructive) { isomar_confirm_result(c.id, $0) }
     }
 
     func show(toast text: String) {

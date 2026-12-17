@@ -23,7 +23,8 @@ enum Script {
     /// caches, which it deletes once taken) and goes on when it is gone; `end` says the script is over.
     /// `detent,medium|large|away` (the phone's pages sheet) `jobs` (the phone's list of jobs) `tapll,<lat>,<lon>`
     /// (a tap there; `tapll3` a long press) `departures` (best departure for the current route)
-    /// `underway,on|off` `dismiss` (the menu, the tapped thing and the task sheet).
+    /// `underway,on|off` `dismiss` (the menu, the tapped thing and the task sheet) `share` (the current route's
+    /// share sheet) `shareresult` (the weather route's) `open,<path>` (a file opened from elsewhere).
     static func run(_ script: String) {
         let steps = script.split(separator: ";").map { $0.split(separator: ",", maxSplits: 2, omittingEmptySubsequences: false).map(String.init) }
         var i = 0
@@ -89,6 +90,9 @@ enum Script {
                     m.showRouting(id, .window)
                     m.send("window_run", ["id": id, "earliest": d["earliest"] ?? "", "days": d["days"] ?? 2, "step_hours": d["step_hours"] ?? 3, "weights": d["weights"] ?? [:], "boat": [:] as [String: Any]])
                 }
+            case "share": if let id = m.currentRoute { m.shareRoute(id) }
+            case "shareresult": m.shareResult()
+            case "open": Sharing.shared.receive(URL(fileURLWithPath: s[1]))
             case "stats":
                 // Once the preview is there (`waitfor,router` first).
                 if let t = m.call("router_stats", as: StatsTable.self) { m.sheet = .stats(t) }

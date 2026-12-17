@@ -1,9 +1,10 @@
 [Desktop Entry]
 Name=Isomar
 Comment=Chart plotter for sailors
-Exec=isomar
+Exec=isomar %F
 Icon=eu._6px.isomar
 Terminal=false
 Type=Application
 Categories=GNOME;GTK;Utility;Maps;X-Navigation;
 StartupNotify=true
+MimeType=application/vnd.isomar.route;application/gpx+xml;

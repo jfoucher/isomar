@@ -31,6 +31,20 @@ const NARROW_BELOW: f64 = 1000.0;
 /// Under this width the header and footer drop what can wait.
 const COMPACT_BELOW: f64 = 600.0;
 
+thread_local! {
+    /// The state of the main window, for files the application is asked to open.
+    static CURRENT: RefCell<std::rc::Weak<AppState>> = const { RefCell::new(std::rc::Weak::new()) };
+}
+
+/// Opens files given to the application (`gio::Application::open`: a file manager, `isomar
+/// route.mar`, a second launch while it runs), in the main window, which must exist.
+pub fn open_files(files: &[gio::File]) {
+    let Some(app) = CURRENT.with(|c| c.borrow().upgrade()) else { return };
+    let files = files.to_vec();
+    // After the window has been shown and the engine started.
+    glib::idle_add_local_once(move || super::spawn(async move { super::gpx::open_files(&app, &files).await }));
+}
+
 pub struct MainWindow {
     pub window: adw::ApplicationWindow,
     footer: Rc<FooterStrip>,
@@ -51,6 +65,7 @@ impl MainWindow {
             return w;
         }
         let mw = Self::new(app);
+        CURRENT.with(|c| *c.borrow_mut() = Rc::downgrade(&mw.app));
         let win = mw.window.clone();
         // The window owns the state for as long as it lives.
         let keep = std::cell::RefCell::new(Some(mw));
@@ -480,6 +495,7 @@ impl MainWindow {
         simple("preferences", Box::new(|m| super::preferences::open(&m.app)));
         simple("import", Box::new(|m| super::gpx::import_gpx(&m.app)));
         simple("export", Box::new(|m| super::gpx::export_gpx(&m.app)));
+        simple("share-result", Box::new(|m| super::gpx::share_result(&m.app)));
         simple("about", Box::new(|_| about(&super::chart_widget())));
         simple("show-help-overlay", Box::new(|m| shortcuts(&m.window)));
         simple("toggle-sidebar", Box::new(|m| m.split.set_show_sidebar(!m.split.shows_sidebar())));
@@ -559,6 +575,7 @@ impl MainWindow {
         by_id("reverse-route", Box::new(|m, id| actions::reverse_route(&m.app, id)));
         by_id("toggle-route", Box::new(|m, id| isomar_app::vm::passage::toggle_route_visible(&m.app, id)));
         by_id("export-route", Box::new(|m, id| super::gpx::export_route_gpx(&m.app, id)));
+        by_id("share-route", Box::new(|m, id| super::gpx::share_route(&m.app, id)));
         by_id("delete-route", Box::new(|m, id| confirm_then(m, &gettext("Delete this route?"), move |a| actions::delete_route(a, id))));
         by_id("route-detail", Box::new(|m, id| {
             isomar_app::vm::passage::zoom_to_route(&m.app, id);
@@ -640,7 +657,7 @@ fn shortcuts(parent: &adw::ApplicationWindow) {
         ),
         (
             gettext("Passage"),
-            vec![("<Ctrl>n", gettext("New route")), ("<Ctrl>u", gettext("Under way layout")), ("<Ctrl><Shift>w", gettext("Get weather")), ("<Ctrl>o", gettext("Import GPX")), ("<Ctrl>e", gettext("Export GPX"))],
+            vec![("<Ctrl>n", gettext("New route")), ("<Ctrl>u", gettext("Under way layout")), ("<Ctrl><Shift>w", gettext("Get weather")), ("<Ctrl>o", gettext("Import a route or GPX file")), ("<Ctrl>e", gettext("Export GPX"))],
         ),
         (
             gettext("Window"),

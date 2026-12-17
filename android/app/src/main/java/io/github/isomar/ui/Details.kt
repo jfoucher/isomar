@@ -161,6 +161,7 @@ private fun RouteDetail(id: Long) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { Model.send("start_route", Model.args("id" to id)) }) { Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)); Text("Follow") }
             OutlinedButton(onClick = { Model.command("edit_route", id) }) { Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)); Text("Edit") }
+            ShareButton("Share this route") { Model.send("route_share", Model.args("id" to id)) }
             RowMenu(
                 "Reverse" to { Model.command("reverse_route", id); stamp++ },
                 (if (visible) "Hide" else "Show") to { Model.command("toggle_route", id); stamp++ },
@@ -194,6 +195,7 @@ private fun RouteDetail(id: Long) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ChipsText(chipsOf(p["summary"]), size = 13.sp, color = c(Tok.text), maxLines = 4)
                     Text(p.str("forecast"), fontSize = 12.sp, color = c(Tok.textMuted))
+                    p.str("received").takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = c(Tok.textMuted)) }
                     p.str("bracket").takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = c(Tok.textMuted)) }
                     if (p.bool("edited") == true) Text("The route has been edited since: this is the passage as it was planned.", fontSize = 12.sp, color = c(Tok.textMuted))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

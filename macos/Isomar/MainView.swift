@@ -566,9 +566,11 @@ struct RouterCardView: View {
                 if card.failure { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.isomar(.warning)) }
                 Text(card.title).font(.system(size: 14, weight: .semibold))
             }
-            if card.models.isEmpty {
+            // Received, the note says the forecasts are the sender's: shown above the models' rows too.
+            if card.models.isEmpty || card.received == true {
                 Text(card.note).font(.system(size: 12)).foregroundStyle(Color.isomar(.textMuted)).fixedSize(horizontal: false, vertical: true)
-            } else {
+            }
+            if !card.models.isEmpty {
                 // Routed on several forecasts: a row per model (tap one to show its search and wind).
                 Divider()
                 ForEach(card.models) { m in
@@ -614,6 +616,7 @@ struct RouterCardView: View {
                 Button("Statistics") {
                     if let t = model.call("router_stats", as: StatsTable.self) { model.sheet = .stats(t) }
                 }.disabled(card.alternatives.isEmpty)
+                if card.shareable == true { ShareButton(model: model, iconOnly: true) { model.shareResult() } }
                 Spacer()
                 Button(card.replay ? "Close" : "Discard") { model.send("router_discard") }
                 if !card.replay {

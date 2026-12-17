@@ -6,17 +6,15 @@ use super::isochrone::Node;
 use super::land::Land;
 use super::stats::signed_angle;
 use crate::nav::calc::distance_to_segment_nm;
-use crate::chart::grid::Grid;
 use crate::geo::LatLon;
 use crate::vector::Bounds;
-use crate::weather::model::{Field, Param};
 use crate::weather::store::WeatherStore;
+use crate::weather::wire::FieldHead;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use flate2::Compression;
-use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
+use std::io::Write;
 
 /// Degrees of forecast kept round the path.
 const AREA_MARGIN_DEG: f64 = 2.0;
@@ -141,25 +139,12 @@ struct Wire {
     /// current its east and north knots (absent otherwise, so plans without currents read as before).
     nodes: Vec<Vec<f64>>,
     points: Vec<[f64; 2]>,
-    fields: Vec<WireField>,
+    fields: Vec<FieldHead>,
     /// `Source::id` of the forecast; absent in plans saved before there was a choice of model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     checks: Vec<WireCheck>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct WireField {
-    param: String,
-    time: i64,
-    run: Option<i64>,
-    ncols: usize,
-    nrows: usize,
-    xll: f64,
-    yll: f64,
-    dx: f64,
-    dy: f64,
 }
 
 fn ms(t: DateTime<Utc>) -> f64 {
@@ -207,7 +192,7 @@ impl RoutePlan {
     /// Compressed bytes for the database: a JSON header, then the forecast's
     /// values as little-endian f32.
     pub fn encode(&self) -> Vec<u8> {
-        let fields: Vec<&Field> = self.forecast.fields().collect();
+        let (fields, body) = crate::weather::wire::split(&self.forecast);
         let wire = Wire {
             version: VERSION,
             depart: self.depart.timestamp(),
@@ -225,20 +210,7 @@ impl RoutePlan {
                 })
                 .collect(),
             points: self.points.iter().map(|p| [p.lat, p.lon]).collect(),
-            fields: fields
-                .iter()
-                .map(|f| WireField {
-                    param: f.param.id().to_string(),
-                    time: f.time.timestamp(),
-                    run: f.run.map(|r| r.timestamp()),
-                    ncols: f.grid.ncols,
-                    nrows: f.grid.nrows,
-                    xll: f.grid.xll,
-                    yll: f.grid.yll,
-                    dx: f.grid.dx,
-                    dy: f.grid.dy,
-                })
-                .collect(),
+            fields,
             model: self.source.map(|s| s.id().to_string()),
             checks: self
                 .checks
@@ -250,40 +222,29 @@ impl RoutePlan {
         let mut gz = GzEncoder::new(Vec::new(), Compression::default());
         let _ = gz.write_all(&(head.len() as u32).to_le_bytes());
         let _ = gz.write_all(&head);
-        for f in fields {
-            for v in &f.grid.data {
-                let _ = gz.write_all(&v.to_le_bytes());
-            }
-        }
+        let _ = gz.write_all(&body);
         gz.finish().unwrap_or_default()
     }
 
+    /// The plan in `bytes`, or `None` when they are not one this version reads. Bounded
+    /// (`nav::share::bin`): a plan may come in a file from someone else.
     pub fn decode(bytes: &[u8]) -> Option<RoutePlan> {
-        let mut raw = Vec::new();
-        GzDecoder::new(bytes).read_to_end(&mut raw).ok()?;
-        let len = u32::from_le_bytes(raw.get(..4)?.try_into().ok()?) as usize;
-        let wire: Wire = serde_json::from_slice(raw.get(4..4 + len)?).ok()?;
-        if wire.version != VERSION {
+        use crate::nav::share::bin;
+        let raw = bin::inflate(bytes, bin::MAX_INFLATED)?;
+        let (head, body) = bin::unframe(&raw)?;
+        let wire: Wire = serde_json::from_slice(head).ok()?;
+        if wire.version != VERSION || wire.nodes.len() > bin::MAX_NODES || wire.points.len() > bin::MAX_POINTS * bin::MAX_ROUTES {
             return None;
         }
-        let mut at = 4 + len;
-        let mut forecast = WeatherStore::new();
-        for f in &wire.fields {
-            let n = f.ncols.checked_mul(f.nrows)?;
-            let chunk = raw.get(at..at.checked_add(n.checked_mul(4)?)?)?;
-            at += n * 4;
-            let data = chunk.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
-            forecast.add(Field {
-                param: Param::from_id(&f.param)?,
-                time: Utc.timestamp_opt(f.time, 0).single()?,
-                run: f.run.and_then(|r| Utc.timestamp_opt(r, 0).single()),
-                grid: Grid { ncols: f.ncols, nrows: f.nrows, xll: f.xll, yll: f.yll, dx: f.dx, dy: f.dy, data },
-            });
+        let mut at = 0;
+        let forecast = crate::weather::wire::join(&wire.fields, body, &mut at)?;
+        let finite = |n: &[f64]| n.iter().all(|v| v.is_finite()) && (-90.0..=90.0).contains(&n[0]);
+        if wire.nodes.iter().any(|n| n.len() < 9 || !finite(n)) {
+            return None;
         }
         let nodes: Vec<Node> = wire
             .nodes
             .iter()
-            .filter(|n| n.len() >= 9)
             .map(|n| Node { pos: LatLon::new(n[0], n[1]), time: from_ms(n[2]), cog: n[3], sog_kn: n[4], heading: n[5], tws_kn: n[6], twd: n[7], motoring: n[8] != 0.0, current: if n.len() >= 11 { (n[9], n[10]) } else { (0.0, 0.0) } })
             .collect();
         if nodes.is_empty() {
@@ -319,6 +280,8 @@ impl RoutePlan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chart::grid::Grid;
+    use crate::weather::model::{Field, Param};
 
     fn t0() -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 6, 1, 6, 0, 0).unwrap()

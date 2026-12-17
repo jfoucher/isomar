@@ -74,4 +74,19 @@ pub trait Shell {
     /// A long calculation has ended (`AppState::finished`). The shell sends a system notification
     /// only while the app is out of sight: in front, the result is already on screen.
     fn notify(&self, _title: &str, _body: &str) {}
+    /// Asks the user to pick one of two ways on: resolves to whether they took `ok_label` (the other,
+    /// `other_label`, is also what closing the question means). A shell whose questions have only a
+    /// Cancel button asks with `confirm`.
+    fn choose(&self, heading: &str, body: &str, ok_label: &str, _other_label: &str) -> Pin<Box<dyn Future<Output = bool>>> {
+        self.confirm(heading, body, ok_label, false)
+    }
+    /// A `.mar` file was written at `path` for the user to send (`share`): a phone or a Mac offers its
+    /// share sheet; `warning` says when it is too big for most email. A shell that wrote it where the
+    /// user chose says so.
+    fn share_file(&self, path: &str, warning: Option<&str>) {
+        match warning {
+            Some(w) => self.toast(w),
+            None => self.toast(&crate::i18n::gettext_f("Saved {file}", &[("file", path)])),
+        }
+    }
 }

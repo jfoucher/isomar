@@ -34,6 +34,7 @@ modules:
       - install -Dm755 target/release/isomar /app/bin/isomar
       - install -Dm644 data/eu._6px.isomar.desktop /app/share/applications/eu._6px.isomar.desktop
       - install -Dm644 data/eu._6px.isomar.metainfo.xml /app/share/metainfo/eu._6px.isomar.metainfo.xml
+      - install -Dm644 data/eu._6px.isomar.mime.xml /app/share/mime/packages/eu._6px.isomar.xml
       - install -Dm644 data/icons/scalable/apps/eu._6px.isomar.svg /app/share/icons/hicolor/scalable/apps/eu._6px.isomar.svg
       - install -Dm644 data/icons/symbolic/apps/eu._6px.isomar-symbolic.svg /app/share/icons/hicolor/symbolic/apps/eu._6px.isomar-symbolic.svg
     sources:

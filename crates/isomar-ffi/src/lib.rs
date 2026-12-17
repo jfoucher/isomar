@@ -50,6 +50,8 @@ const UI_CLIPBOARD: i32 = 7;
 const UI_DIALOG: i32 = 8;
 const UI_CURSOR: i32 = 9;
 const UI_NOTIFY: i32 = 10;
+/// A `.mar` file written to send: `{path, warning}`; the shell offers its share sheet.
+const UI_SHARE_FILE: i32 = 11;
 
 /// The shell's context pointer, which the shell promises is usable from any thread.
 #[derive(Clone, Copy)]
@@ -94,6 +96,17 @@ impl HostShell {
     }
 }
 
+impl HostShell {
+    /// A question for the shell; `cancel`, when given, labels the button that answers no.
+    fn ask(&self, heading: &str, body: &str, ok_label: &str, cancel: Option<&str>, destructive: bool) -> Pin<Box<dyn Future<Output = bool>>> {
+        let (tx, rx) = async_channel::bounded(1);
+        let id = CONFIRM_ID.with(|n| n.replace(n.get() + 1));
+        CONFIRMS.with(|c| c.borrow_mut().insert(id, tx));
+        self.send(UI_CONFIRM, serde_json::json!({ "id": id, "heading": heading, "body": body, "ok": ok_label, "cancel": cancel, "destructive": destructive }));
+        Box::pin(async move { rx.recv().await.unwrap_or(false) })
+    }
+}
+
 impl Shell for HostShell {
     fn toast(&self, text: &str) {
         self.send(UI_TOAST, serde_json::json!({ "text": text }));
@@ -118,11 +131,15 @@ impl Shell for HostShell {
     }
 
     fn confirm(&self, heading: &str, body: &str, ok_label: &str, destructive: bool) -> Pin<Box<dyn Future<Output = bool>>> {
-        let (tx, rx) = async_channel::bounded(1);
-        let id = CONFIRM_ID.with(|n| n.replace(n.get() + 1));
-        CONFIRMS.with(|c| c.borrow_mut().insert(id, tx));
-        self.send(UI_CONFIRM, serde_json::json!({ "id": id, "heading": heading, "body": body, "ok": ok_label, "destructive": destructive }));
-        Box::pin(async move { rx.recv().await.unwrap_or(false) })
+        self.ask(heading, body, ok_label, None, destructive)
+    }
+
+    fn choose(&self, heading: &str, body: &str, ok_label: &str, other_label: &str) -> Pin<Box<dyn Future<Output = bool>>> {
+        self.ask(heading, body, ok_label, Some(other_label), false)
+    }
+
+    fn share_file(&self, path: &str, warning: Option<&str>) {
+        self.send(UI_SHARE_FILE, serde_json::json!({ "path": path, "warning": warning }));
     }
 
     fn context_menu(&self, menu: Menu, x: f64, y: f64) {

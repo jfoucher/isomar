@@ -28,6 +28,17 @@ pub trait Tidal: Send + Sync {
     fn tide(&self, p: &LatLon, t: DateTime<Utc>) -> Option<(f64, f64)>;
     /// A name for logs and the card ("Finistère 250 m").
     fn name(&self) -> String;
+    /// The atlas and the tides phasing it, when it is one: what a shared route carries (`nav::share`).
+    fn phased(&self) -> Option<&super::atlas::Phased> {
+        None
+    }
+}
+
+/// One layer of a field, as a shared route carries it: its original bounds and blend kept, so the
+/// stream blends where it did.
+pub enum LayerPart {
+    Grid { source: CurrentSource, store: WeatherStore, bounds: Bounds, blend_deg: f64 },
+    Tide(Arc<dyn Tidal>),
 }
 
 enum Layer {
@@ -138,6 +149,31 @@ impl CurrentField {
 
     pub fn is_empty(&self) -> bool {
         self.layers.is_empty()
+    }
+
+    /// Its layers in its order, and SMOC's residual: what `from_parts` builds the same field from.
+    pub fn parts(&self) -> (Vec<LayerPart>, Option<WeatherStore>) {
+        let layers = self
+            .layers
+            .iter()
+            .map(|l| match l {
+                Layer::Grid { source, store, bounds, blend_deg } => LayerPart::Grid { source: *source, store: store.clone(), bounds: *bounds, blend_deg: *blend_deg },
+                Layer::Tide(t) => LayerPart::Tide(t.clone()),
+            })
+            .collect();
+        (layers, self.residual.clone())
+    }
+
+    /// The field `parts` gave, layers in the order given.
+    pub fn from_parts(layers: Vec<LayerPart>, residual: Option<WeatherStore>) -> CurrentField {
+        let layers = layers
+            .into_iter()
+            .map(|l| match l {
+                LayerPart::Grid { source, store, bounds, blend_deg } => Layer::Grid { source, store, bounds, blend_deg },
+                LayerPart::Tide(t) => Layer::Tide(t),
+            })
+            .collect();
+        CurrentField { layers, residual }
     }
 
     /// The sources it holds, in its order, without repeats.

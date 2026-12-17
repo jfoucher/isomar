@@ -222,6 +222,22 @@ impl Session {
         Ok(())
     }
 
+    /// Keeps a plan's bytes as they came in a shared route, unchanged; false when they are not a plan.
+    pub fn save_plan_bytes(&mut self, route_id: i64, bytes: &[u8]) -> Result<bool, rusqlite::Error> {
+        let Some(plan) = RoutePlan::decode(bytes) else { return Ok(false) };
+        let times = plan.times();
+        self.store.save_plan(route_id, bytes, &times)?;
+        self.plans.insert(route_id, times);
+        Ok(true)
+    }
+
+    /// Forgets route `id`'s plan (a received route replaced by one without).
+    pub fn forget_plan(&mut self, route_id: i64) -> Result<(), rusqlite::Error> {
+        self.store.delete_plan(route_id)?;
+        self.plans.remove(&route_id);
+        Ok(())
+    }
+
     /// The plan route `id` was made from, if it keeps one that can still be read.
     pub fn plan(&self, route_id: i64) -> Option<RoutePlan> {
         if !self.plans.contains_key(&route_id) {

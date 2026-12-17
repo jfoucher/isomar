@@ -280,6 +280,8 @@ fun RouterSheet(card: RouterCard) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.Top) {
             if (card.failure) Icon(Icons.Outlined.WarningAmber, null, tint = c(Tok.warning), modifier = Modifier.padding(end = 6.dp).size(18.dp))
             if (card.models.isEmpty()) Text(card.note, fontSize = 13.sp, color = c(Tok.textMuted))
+            // Several models hide the note, which says where a received result came from: said here instead.
+            else if (card.received) Text("Received from another device: the forecast, current and polar are the ones it was routed with.", fontSize = 13.sp, color = c(Tok.textMuted))
         }
         LazyColumn(Modifier.weight(1f)) {
             // Routed on several forecasts: a row per model (tap one to show its search and wind), what they
@@ -318,6 +320,7 @@ fun RouterSheet(card: RouterCard) {
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { Model.call<StatsTable>("router_stats")?.let { Model.sheet = TaskSheet.Stats(it) } }, enabled = card.alternatives.isNotEmpty()) { Text("Statistics") }
+            if (card.shareable) ShareButton("Share this weather route") { Model.send("result_share") }
             Spacer(Modifier.weight(1f))
             FilledTonalButton(onClick = { Model.send("router_discard") }) { Text(if (card.replay) "Close" else "Discard") }
             if (!card.replay) {

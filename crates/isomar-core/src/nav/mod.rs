@@ -6,4 +6,5 @@ pub mod calc;
 pub mod gpx;
 pub mod model;
 pub mod perf_store;
+pub mod share;
 pub mod store;

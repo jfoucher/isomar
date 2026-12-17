@@ -29,6 +29,45 @@ pub struct Check {
     pub limit_kn: f64,
 }
 
+impl Check {
+    /// As kept beside the route and carried in a shared copy (`share`).
+    pub fn to_json(&self) -> serde_json::Value {
+        let t = |d: Option<DateTime<Utc>>| d.map(|d| d.timestamp());
+        let s = &self.spread;
+        serde_json::json!({
+            "points": self.points.iter().map(|p| [p.lat, p.lon]).collect::<Vec<_>>(),
+            "depart": self.depart.timestamp(), "run": self.run.timestamp(), "limit_kn": self.limit_kn,
+            "members": s.members, "arrived": s.arrived, "p10": t(s.p10), "p50": t(s.p50), "p90": t(s.p90),
+            "over_limit": s.over_limit, "max_wind_p50": s.max_wind_p50, "max_wind_p90": s.max_wind_p90, "motor_p50": s.motor_p50,
+        })
+    }
+
+    pub fn from_json(v: &serde_json::Value) -> Option<Check> {
+        use chrono::TimeZone;
+        let time = |k: &str| v.get(k)?.as_i64().and_then(|x| Utc.timestamp_opt(x, 0).single());
+        let num = |k: &str| v.get(k)?.as_f64().filter(|x| x.is_finite());
+        let count = |k: &str| v.get(k)?.as_u64().map(|x| x.min(10_000) as usize);
+        let points = v.get("points")?.as_array()?.iter().take(10_000).map(|p| Some(LatLon::new(p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))).collect::<Option<Vec<_>>>()?;
+        Some(Check {
+            points,
+            depart: time("depart")?,
+            run: time("run")?,
+            limit_kn: num("limit_kn")?,
+            spread: Spread {
+                members: count("members")?,
+                arrived: count("arrived")?,
+                p10: time("p10"),
+                p50: time("p50"),
+                p90: time("p90"),
+                over_limit: count("over_limit")?,
+                max_wind_p50: num("max_wind_p50")?,
+                max_wind_p90: num("max_wind_p90")?,
+                motor_p50: num("motor_p50").unwrap_or(0.0),
+            },
+        })
+    }
+}
+
 /// The check in words: when it arrives, how sure that is, and the wind.
 pub fn describe(c: &Check) -> Vec<String> {
     let t = |d: DateTime<Utc>| d.with_timezone(&Local).format("%a %d %H:%M").to_string();
@@ -132,6 +171,7 @@ pub async fn check(app: &Rc<AppState>, route_id: i64) {
             let c = Check { points, depart, run, spread, limit_kn };
             app.toast(&describe(&c)[0]);
             app.finished(&gettext("Ensemble check done"), &describe(&c)[0]);
+            crate::share::keep_ensemble(app, route_id, &c);
             app.ensembles.borrow_mut().insert(route_id, c);
             app.refresh();
             // The route's page again, with what the ensemble said.
@@ -152,6 +192,12 @@ pub async fn check(app: &Rc<AppState>, route_id: i64) {
 pub fn lines(app: &AppState, id: i64) -> Vec<String> {
     let s = app.session.borrow();
     let Some(r) = s.routes.iter().find(|r| r.id == id) else { return Vec::new() };
+    // Kept beside the route since it was made (or received with it).
+    if !app.ensembles.borrow().contains_key(&id)
+        && let Some(c) = crate::share::kept_ensemble(&s, id)
+    {
+        app.ensembles.borrow_mut().insert(id, c);
+    }
     let e = app.ensembles.borrow();
     let Some(c) = e.get(&id) else { return Vec::new() };
     let same = c.points.len() == r.points.len() && c.points.iter().zip(&r.points).all(|(a, b)| a.distance_nm(&b.pos) < 0.01);

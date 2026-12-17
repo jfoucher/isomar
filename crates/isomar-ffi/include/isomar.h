@@ -36,13 +36,14 @@ enum {
     ISOMAR_UI_TOAST = 1,    // {"text"}
     ISOMAR_UI_ERROR = 2,    // {"heading","details"}
     ISOMAR_UI_BEEP = 3,     // {}
-    ISOMAR_UI_CONFIRM = 4,  // {"id","heading","body","ok","destructive"}; answer with isomar_confirm_result
+    ISOMAR_UI_CONFIRM = 4,  // {"id","heading","body","ok","cancel"|null,"destructive"}; "cancel" labels the button that answers no (else Cancel); answer with isomar_confirm_result
     ISOMAR_UI_MENU = 5,     // {"x","y","title","sections":[[{"i","label"}]]}; chosen with isomar_menu_activate
     ISOMAR_UI_INFO = 6,     // {"x","y","title","subtitle","rows":[[name,value]],"choice":[n,of]|null}; isomar_command("info_cycle", ±1) steps through the "of" features under the click, "info_closed" says the popover is gone
     ISOMAR_UI_CLIPBOARD = 7, // {"text"}: put it on the clipboard
     ISOMAR_UI_DIALOG = 8,    // {"name", ...}: open this dialog or sheet (see Dialog in isomar-app)
     ISOMAR_UI_CURSOR = 9,    // {"pointing"}: the pointer is over something a click opens (a hand), or no longer
     ISOMAR_UI_NOTIFY = 10,   // {"title","body"}: a long calculation ended; a system notification if the app is out of sight
+    ISOMAR_UI_SHARE_FILE = 11, // {"path","warning"|null}: a .mar file written to send (route_share, result_share); offer the share sheet, show the warning
 };
 
 enum {

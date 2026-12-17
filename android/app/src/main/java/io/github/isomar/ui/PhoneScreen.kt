@@ -696,7 +696,7 @@ internal fun Dialogs() {
             title = { Text(q.heading) },
             text = if (q.body.isNotEmpty()) ({ Text(q.body) }) else null,
             confirmButton = { TextButton(onClick = { answer(true) }) { Text(q.ok, color = if (q.destructive) c(Tok.alarm) else Color.Unspecified) } },
-            dismissButton = { TextButton(onClick = { answer(false) }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { answer(false) }) { Text(q.cancel ?: "Cancel") } },
         )
     }
     Model.error?.let { e ->

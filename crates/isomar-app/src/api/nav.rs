@@ -202,32 +202,31 @@ pub(super) fn call(app: &Rc<AppState>, name: &str, args: &Value) -> Option<Value
             Err(e) => error(gettext_f("Could not read the file: {error}", &[("error", &e.to_string())])),
             Ok(text) => match crate::core::nav::gpx::parse(&text) {
                 Err(e) => error(gettext_f("This is not a usable GPX file: {error}", &[("error", &e)])),
-                Ok(doc) => {
-                    let res = {
-                        let mut sess = app.session.borrow_mut();
-                        let r = sess.store.import(&doc);
-                        if r.is_ok() {
-                            sess.waypoints = sess.store.waypoints().unwrap_or_default();
-                            sess.routes = sess.store.routes().unwrap_or_default();
-                            sess.tracks = sess.store.tracks().unwrap_or_default();
-                        }
-                        r
-                    };
-                    match res {
-                        Ok((w, r, t)) => {
-                            let mut msg = gettext_f("Imported {w} waypoints, {r} routes, {t} tracks", &[("w", &w.to_string()), ("r", &r.to_string()), ("t", &t.to_string())]);
-                            if !doc.warnings.is_empty() {
-                                msg.push_str(&format!(" ({})", gettext_f("{n} items skipped", &[("n", &doc.warnings.len().to_string())])));
-                            }
-                            app.toast(&msg);
-                            app.refresh();
-                            json!({})
-                        }
-                        Err(e) => error(gettext_f("Could not store the data: {error}", &[("error", &e.to_string())])),
-                    }
-                }
+                Ok(doc) => match crate::share::import_gpx(app, &doc) {
+                    Ok(()) => json!({}),
+                    Err(e) => error(e),
+                },
             },
         },
+        // Sharing (`share`): a route, or the weather-route result previewed, written as a `.mar` file to
+        // `path` (or a file of its own, handed to the shell's `share_file` when written); and opening a
+        // file sent here, `.mar` or GPX, by what it holds. All three run as jobs.
+        "route_share" => {
+            let (app, id, path) = (app.clone(), i(args, "id"), Some(s(args, "path")).filter(|p| !p.is_empty()).map(std::path::PathBuf::from));
+            crate::platform::spawn(async move { crate::share::share_route(&app, id, path).await });
+            json!({})
+        }
+        "result_share" => {
+            let (app, path) = (app.clone(), Some(s(args, "path")).filter(|p| !p.is_empty()).map(std::path::PathBuf::from));
+            crate::platform::spawn(async move { crate::share::share_result(&app, path).await });
+            json!({})
+        }
+        "share_file_name" => json!(if i(args, "id") > 0 { crate::share::route_file_name(app, i(args, "id")) } else { crate::share::result_file_name(app) }),
+        "open_file" => {
+            let (app, path) = (app.clone(), std::path::PathBuf::from(s(args, "path")));
+            crate::platform::spawn(async move { crate::share::open_file(&app, path).await });
+            json!({})
+        }
         "gpx_export" => {
             let id = i(args, "id");
             let doc = {

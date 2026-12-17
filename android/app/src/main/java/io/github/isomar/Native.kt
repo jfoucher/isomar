@@ -99,6 +99,7 @@ object Native {
     const val UI_DIALOG = 8
     const val UI_CURSOR = 9
     const val UI_NOTIFY = 10
+    const val UI_SHARE_FILE = 11
 }
 
 /**

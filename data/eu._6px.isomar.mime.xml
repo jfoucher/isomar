@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A route or weather route shared between devices (crates/isomar-core/src/nav/share): a zip whose
+     first entry is manifest.json, so its name follows the 30-byte local file header. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/vnd.isomar.route">
+    <comment>Isomar route</comment>
+    <generic-icon name="x-office-document"/>
+    <glob pattern="*.mar"/>
+    <magic priority="60">
+      <match type="string" value="PK\003\004" offset="0">
+        <match type="string" value="manifest.json" offset="30"/>
+      </match>
+    </magic>
+  </mime-type>
+</mime-info>

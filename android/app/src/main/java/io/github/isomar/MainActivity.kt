@@ -8,7 +8,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,6 +21,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import io.github.isomar.ui.IsomarTheme
 import io.github.isomar.ui.IsomarScreen
 import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.FileProvider
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import java.io.File
@@ -46,6 +49,8 @@ class MainActivity : ComponentActivity() {
             intent?.getStringExtra("script")?.let { Script.run(it, filesDir) }
         }
         usbAttached(intent)
+        // A file sent here (a .mar or a GPX): not again when Android brings the window back.
+        if (savedInstanceState == null && intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) opened(intent)
         Alerting.screenshot = Screenshots.on(this)
         intent?.getStringExtra("page")?.let { p -> Page.entries.firstOrNull { it.name.equals(p, true) }?.let { Model.page = it } }
         Model.redraw = { chart?.postInvalidateOnAnimation() }
@@ -56,6 +61,7 @@ class MainActivity : ComponentActivity() {
         Model.openUrl = { url -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
         Model.pickFile = ::pick
         Model.saveAs = { name, write -> pendingWrite = write; saveFile.launch(name) }
+        Model.shareFile = ::share
         Alerting.keepScreenOn = { on ->
             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
@@ -95,7 +101,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         usbAttached(intent)
+        opened(intent)
     }
 
     /** Opened because a USB serial adapter was plugged in: read it. */
@@ -154,6 +162,63 @@ class MainActivity : ComponentActivity() {
         out.delete()
     }
 
+    // Route sharing (crates/isomar-app/src/share.rs, design/route-sharing.md): a .mar file goes by the share
+    // sheet, and one sent here, or a GPX file, comes in by "Open with" or "Share to".
+
+    /** Offers the share sheet for `path`, a file the engine wrote into its cache's `share` folder. */
+    private fun share(path: String, warning: String?) {
+        val file = File(path)
+        val uri = runCatching { FileProvider.getUriForFile(this, "$packageName.files", file) }
+            .getOrElse { Model.error = ErrorRequest("Could not share the file", it.message ?: ""); return }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = SHARE_TYPE
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, file.name)
+            clipData = ClipData.newRawUri(file.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        // A system toast, as the in-app one would be under the share sheet.
+        warning?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+        // Not to Isomar itself: it would only add the route again.
+        val chooser = Intent.createChooser(send, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(this, MainActivity::class.java)))
+        runCatching { startActivity(chooser) }
+            .onFailure { Model.error = ErrorRequest("Could not share the file", it.message ?: "") }
+    }
+
+    /** A file sent here by "Open with" (`ACTION_VIEW`) or "Share to" (`ACTION_SEND`): copied in, then opened by what it holds. */
+    private fun opened(i: Intent?) {
+        if (i == null) return
+        val uri: Uri = when (i.action) {
+            Intent.ACTION_VIEW -> i.data
+            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
+            else -> null
+        } ?: return
+        // Handled once: a later onCreate with the same intent (the window coming back) does not open it again.
+        i.action = null
+        val dir = File(cacheDir, "import").apply { mkdirs() }
+        // What earlier files left: each was read when it was opened.
+        dir.listFiles()?.forEach { if (it.lastModified() < System.currentTimeMillis() - 10 * 60_000) it.delete() }
+        val name = (displayName(uri) ?: uri.lastPathSegment ?: "received").substringAfterLast('/').replace(Regex("[\\u0000-\\u001f\\\\:]"), "_").ifBlank { "received" }
+        val out = File(dir, name)
+        // A file from the network (Drive) can take a while: copied off the main thread.
+        Thread {
+            val ok = runCatching { contentResolver.openInputStream(uri)!!.use { s -> out.outputStream().use { s.copyTo(it) } } }
+            runOnUiThread {
+                ok.onFailure { Model.error = ErrorRequest("Could not read the file", it.message ?: "") }
+                    .onSuccess { Model.send("open_file", Model.args("path" to out.absolutePath))?.let { e -> Model.error = ErrorRequest("Could not open the file", e) } }
+            }
+        }.start()
+    }
+
+    /** The name a sender gave a file (a content URI's path says nothing of it). */
+    private fun displayName(uri: Uri): String? = when (uri.scheme) {
+        "file" -> uri.lastPathSegment
+        else -> runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()
+    }
+
     private fun saveTo(uri: Uri) {
         val write = pendingWrite ?: return
         pendingWrite = null
@@ -180,9 +245,6 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun displayName(doc: Uri): String? =
-        contentResolver.query(doc, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-
     private fun copyTree(tree: Uri, docId: String, dest: File) {
         dest.mkdirs()
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
@@ -201,6 +263,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/** The type of a `.mar` file (a route, or a weather-route result) as it is sent. */
+const val SHARE_TYPE = "application/vnd.isomar.route"
 
 /** A debuggable build started for a screenshot asks for nothing (`adb shell am start ... --ez screenshot true`). */
 object Screenshots {

@@ -46,7 +46,7 @@ pub fn build(app: &Rc<AppState>, _nav: &adw::NavigationView) -> gtk::Widget {
     let record = gtk::Button::builder().action_name("win.record-track").build();
     let record_content = adw::ButtonContent::builder().icon_name("isomar-track-symbolic").label(gettext("Record track")).build();
     record.set_child(Some(&record_content));
-    let import = gtk::Button::builder().child(&adw::ButtonContent::builder().icon_name("document-open-symbolic").label(gettext("Import GPX…")).build()).action_name("win.import").build();
+    let import = gtk::Button::builder().child(&adw::ButtonContent::builder().icon_name("document-open-symbolic").label(gettext("Import…")).build()).action_name("win.import").build();
     buttons.append(&record);
     buttons.append(&import);
     page.append(&buttons);
@@ -92,6 +92,7 @@ pub fn build(app: &Rc<AppState>, _nav: &adw::NavigationView) -> gtk::Widget {
                         (gettext("Edit on the chart"), "win.edit-route"),
                         (gettext("Reverse"), "win.reverse-route"),
                         (if r.visible { gettext("Hide") } else { gettext("Show") }, "win.toggle-route"),
+                        (gettext("Export Route…"), "win.share-route"),
                         (gettext("Export GPX…"), "win.export-route"),
                         (gettext("Delete…"), "win.delete-route"),
                     ],

@@ -102,6 +102,24 @@ pub struct RouterPreview {
     pub comparison: Option<Comparison>,
     /// The current it sailed in, in words ("Copernicus NW Shelf"), when it had one.
     pub currents: Option<String>,
+    /// What the search sailed with, kept so a route saved from it, or a copy shared (`share`), has them:
+    /// the polar (and its id in the library), the router's settings, the area searched, the current.
+    pub polar: Option<Arc<crate::core::routing::polar::Polar>>,
+    pub polar_id: Option<String>,
+    pub settings: Option<crate::core::routing::isochrone::Settings>,
+    pub area: Option<Bounds>,
+    pub sailed_in: Option<Arc<crate::core::currents::CurrentField>>,
+    /// A result received in a `.mar` file: what it put aside to show its own forecasts.
+    pub received: Option<Received>,
+}
+
+/// What opening a received result put aside (`share::open_result`), put back when it closes.
+pub struct Received {
+    /// Each model's forecast as it was loaded here.
+    pub saved: Vec<(crate::core::weather::source::Source, WeatherStore)>,
+    /// The model shown here before, and the one the settings named.
+    pub source: crate::core::weather::source::Source,
+    pub setting: crate::core::weather::source::Source,
 }
 
 impl RouterPreview {
@@ -111,7 +129,29 @@ impl RouterPreview {
     pub fn new(id: u64, source: Route, ex: Exploration, weather_time: DateTime<Utc>) -> RouterPreview {
         let end = ex.arrived.as_ref().map(|r| r.arrival).or(ex.horizon).unwrap_or(ex.depart);
         let alts = alternatives::best(&ex).into_iter().map(|alt| Choice { alt, colour: 0 }).collect();
-        RouterPreview { id, version: 0, source, ex, alts, selected: 0, t: end, end, weather_time, replay: None, land: None, model: Default::default(), runs: Vec::new(), comparison: None, currents: None }
+        RouterPreview {
+            id,
+            version: 0,
+            source,
+            ex,
+            alts,
+            selected: 0,
+            t: end,
+            end,
+            weather_time,
+            replay: None,
+            land: None,
+            model: Default::default(),
+            runs: Vec::new(),
+            comparison: None,
+            currents: None,
+            polar: None,
+            polar_id: None,
+            settings: None,
+            area: None,
+            sailed_in: None,
+            received: None,
+        }
     }
 
     /// The index in `runs` of the model shown.
@@ -291,6 +331,19 @@ pub fn close(app: &Rc<AppState>) {
         if let Some(r) = p.replay {
             w.store = r.store;
         }
+        if let Some(r) = p.received {
+            for (m, st) in r.saved {
+                *w.store_of_mut(m) = st;
+            }
+            w.show(r.source);
+            drop(w);
+            app.settings.borrow_mut().weather_source = r.setting;
+            w = app.weather.borrow_mut();
+        }
+        // A shared route's or result's own current gives way to what is loaded here.
+        if w.currents.showing_shared() {
+            w.currents.show_shared(None);
+        }
     }
     app.refresh();
 }
@@ -328,11 +381,21 @@ pub fn use_choice(app: &Rc<AppState>, i: usize) {
         let check = p.comparison.as_ref().map(|c| super::flows::routing::CheckWith { models: p.runs.iter().map(|r| r.model).collect(), polar: c.polar.clone(), settings: c.settings.clone(), area: c.area });
         p.alts.get(i).map(|c| (p.source.clone(), p.ex.depart, c.alt.clone(), p.ex.dest, p.land.clone(), check, p.model))
     });
+    let with = app.router.borrow().as_ref().map(|p| super::flows::routing::SavedWith { polar: p.polar.clone(), polar_id: p.polar_id.clone(), currents: p.sailed_in.clone() }).unwrap_or_default();
+    let received = app.router.borrow().as_ref().is_some_and(|p| p.received.is_some());
     if let Some((source, depart, alt, dest, land, check, model)) = chosen {
+        if received {
+            // A received result's forecasts are in place only while it is open: the route is saved from
+            // them, then what was put aside comes back.
+            super::flows::weather::show_source(app, model);
+            super::flows::routing::use_alternative(app, &source, depart, &alt, dest, land.as_deref().map(|l| l as &dyn crate::core::routing::land::Land), check, &with);
+            close(app);
+            return;
+        }
         close(app);
         // The plan keeps the forecast of the model the route was found on.
         super::flows::weather::show_source(app, model);
-        super::flows::routing::use_alternative(app, &source, depart, &alt, dest, land.as_deref().map(|l| l as &dyn crate::core::routing::land::Land), check);
+        super::flows::routing::use_alternative(app, &source, depart, &alt, dest, land.as_deref().map(|l| l as &dyn crate::core::routing::land::Land), check, &with);
     }
 }
 
@@ -395,6 +458,11 @@ pub fn replay(app: &Rc<AppState>, route_id: i64) -> bool {
     preview.model = model.unwrap_or(app.weather.borrow().source);
     let store = if kept { std::mem::replace(&mut app.weather.borrow_mut().store, plan.forecast) } else { app.weather.borrow().store.clone() };
     preview.replay = Some(Replay { route_id, store, edited, run, model });
+    // The current it was planned in, kept with it, so it plays back in the same stream here and on any
+    // device it was shared to. Routes saved before that keep showing what is loaded.
+    if let Some(c) = crate::share::kept_currents(app, route_id) {
+        app.weather.borrow_mut().currents.show_shared(Some(Arc::new(c)));
+    }
     follow_weather(app, preview.t);
     app.canvas.fit_bounds(&bounds);
     *app.router.borrow_mut() = Some(preview);
@@ -842,7 +910,7 @@ mod tests {
             let alt = Alternative::new(path, dest, true);
             let saved = |tolerance: f64| {
                 app.settings.borrow_mut().route_tolerance_nm = tolerance;
-                crate::flows::routing::use_alternative(&app, &Route::new("x"), t0(), &alt, dest, None, None);
+                crate::flows::routing::use_alternative(&app, &Route::new("x"), t0(), &alt, dest, None, None, &Default::default());
                 app.session.borrow().routes.last().unwrap().points.len()
             };
             let (narrow, wide) = (saved(0.1), saved(20.0));

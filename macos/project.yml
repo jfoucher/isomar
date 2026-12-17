@@ -114,6 +114,32 @@ targets:
       path: IsomarTouch/Info.plist
       properties:
         UIBackgroundModes: [location]
+        # Route sharing (design/route-sharing.md, §7.1): Isomar owns `.mar` files, and opens GPX too. Not
+        # opened in place: iOS copies what arrives into the app's Inbox (Sharing.receive takes it from there).
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Isomar route
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [eu.6px.isomar.route]
+          - CFBundleTypeName: GPX file
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.topografix.gpx]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: eu.6px.isomar.route
+            UTTypeDescription: Isomar route
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [mar]
+              public.mime-type: [application/vnd.isomar.route]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.topografix.gpx
+            UTTypeDescription: GPX file
+            UTTypeConformsTo: [public.xml]
+            UTTypeTagSpecification:
+              public.filename-extension: [gpx]
+              public.mime-type: [application/gpx+xml]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: eu.6px.isomar

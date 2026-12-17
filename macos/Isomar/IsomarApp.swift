@@ -30,6 +30,10 @@ struct RootView: View {
             .onReceive(NotificationCenter.default.publisher(for: .init("isomar.openConnections"))) { _ in openWindow(id: "connections") }
             .onReceive(NotificationCenter.default.publisher(for: .init("isomar.openMonitor"))) { _ in openWindow(id: "monitor") }
             .onReceive(NotificationCenter.default.publisher(for: .init("isomar.openSettings"))) { _ in NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) }
+            // A `.mar` or GPX file opened from the Finder, AirDrop or `open`: shown in this window. Without
+            // `handlesExternalEvents` SwiftUI would open another main window for each file.
+            .onOpenURL { url in Sharing.shared.receive(url) }
+            .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
     }
 }
 
@@ -66,6 +70,9 @@ struct ChartCommands: Commands {
             Divider()
             Button("Import GPX…") { model.importGPX() }.keyboardShortcut("i")
             Button("Export GPX…") { model.exportGPX() }.keyboardShortcut("e")
+            // A `.mar` file, to send by hand: Share on the route page and the weather route's card sends it.
+            Button("Export Route…") { if let r = model.currentRoute { model.exportShared(r) } }.disabled(model.currentRoute == nil)
+            Button("Export Weather Route…") { model.exportShared(0) }.disabled(model.routerCard?.shareable != true)
             Divider()
             Button("Connections…") { openWindow(id: "connections") }.keyboardShortcut("k")
             Button("Data Monitor") { openWindow(id: "monitor") }
